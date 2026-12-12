@@ -5,6 +5,7 @@ name: check
 # rerun). Nothing reaches the real hub. Run it by hand too: Actions -> check -> Run workflow.
 on:
   push:
+    branches: ["**"]                # not the release tags files-NN (gh release create pushes one each)
     paths-ignore: ["data/**"]       # a push of records only needs no check
   pull_request:
     paths-ignore: ["data/**"]
