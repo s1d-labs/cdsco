@@ -17,7 +17,9 @@ records:
 The sources are three CDSCO hosts: `cdscoonline.gov.in` (SUGAM), `cdscomdonline.gov.in` (medical devices) and
 `cdsco.gov.in`. Details of the pages, calls, gates and terms: [docs/SOURCE.md](docs/SOURCE.md).
 
-The family is not on scrape.s1d.me yet. Until it is, the records go to [data/](data/) in this repo ("GitHub mode" below).
+The repo is `s1d-labs/cdsco` (moved from `insightLegion/cdsco.gov.in-scraper` on 2026-12-12, with its whole history). The
+records of the first collection are in [data/](data/) ("GitHub mode" below). From the hub migration on, the pool runs the
+projects, and the records go to scrape-hub.
 
 ## Already in the lab
 
@@ -32,12 +34,13 @@ Checked on 2026-12-11.
 | `ws_trideep.medproc.nsq_firm_awards` | NSQ makers that won medical corporation awards (name match, 2026-11-14) | 322 |
 | the 12 `ws_*` databases | other tables named like cdsco, nsq, spurious, device, approval, licence, sugam | 0 |
 
-The MedCheck copy and the site, month by month (2019-01 to 2026-06, 90 months):
+The MedCheck copy and the site, month by month (2019-01 to 2026-06, 90 months; batch numbers with letters and digits only,
+compared on 2026-12-11):
 
-- 77 months have the same count.
-- 8 months differ only by rows that the site gives two times (MedCheck keeps one copy).
-- 5 months have other changes on the site: 2020-04, 2025-04, 2026-04 (120 on the site, 121 in MedCheck), 2026-05 (162 and
-  155) and 2026-06 (193 and 159). States report late.
+- 69 months have the same batch numbers.
+- 8 months differ only by repeated rows.
+- 13 months differ, all from 2025-06 to 2026-06. 47 batch numbers of 2025-06 to 2026-05 are in MedCheck but not on the
+  site now. 41 batch numbers of 2026-05 and 2026-06 are new on the site (2026-06: 34). States report late.
 
 So the family reads NSQ again from 2019-01: the site is the current source, and the MedCheck copy is a snapshot.
 
@@ -179,7 +182,7 @@ tests on every push. It runs `scrape-check --items 4` only when the site answers
 host answered GitHub's runners (timeouts), so the end-to-end check runs on the box. Results on 2026-12-11: OK for all six
 projects, with the same record ids on the rerun.
 
-## GitHub mode (until the family is on scrape.s1d.me)
+## GitHub mode (the first collection, 2026-12-11)
 
 ```
 python crawl.py --github data [KEY ...]
@@ -196,7 +199,11 @@ python crawl.py --github data [KEY ...]
 `tools/fetch_files.py` fetches the file of each listed document that is not in `data/files.jsonl` yet. It puts the files on
 GitHub Releases of this repo (`files-00`, `files-01`, ...: one release per 1,000 document ids), adds their lines to
 `data/files.jsonl` and pushes. It skips the staff pages (`FILES_SKIP` in `family.py`), waits 2 s after each call and stops
-on a 403 or 429. The first run (2026-12-11) has 6,531 documents to fetch: 902 were done after 77 minutes.
+on a 403 or 429, and after 5 answers HTTP 5xx in a row. A document with a 5xx error is fetched again on the next run, and
+its new line replaces the error line. The first run (2026-12-11) tried all 6,531 documents: 5,831 files, 17 HTTP 404 and
+676 HTTP 503 (the site answered 503 from 14:03 to 14:37 IST). The second run (2026-12-12) fetches the 503 documents again.
+The files were in the releases of `insightLegion/cdsco.gov.in-scraper`; on 2026-12-12 they were copied to the releases of
+this repo with the same tags and names.
 
 Each push of `data/files.jsonl` starts the `text` workflow on GitHub Actions. It reads the new files in 4 shards with
 `pdftotext`. A PDF with less than 200 characters a page is a scan: `tesseract` (English, 300 dpi) reads it. The workflow
@@ -205,11 +212,11 @@ commits the text to `data/text/`.
 `tools/refresh_data.sh` does the weekly work on the box: the GitHub mode, then the files of new documents, then the bucket
 copy of the device answers. Run it from its own clone (`~/work/cdsco-fetch`), because it pulls, commits and pushes. After a
 403 or 429 it writes `~/cdsco-files/STOP`, and later runs do nothing until a person checks the site and removes the file.
-It runs each Monday at 03:17 IST from this line in the box's crontab (installed 2026-12-11):
+It ran from the box's crontab on 2026-12-11. The cron line was removed on 2026-12-11 at trideep's request: from the hub migration, the pool
+does the weekly work.
 
-```
-17 3 * * 1 git -C $HOME/work/cdsco-fetch pull -q --rebase && flock -n /tmp/cdsco-refresh.lock sh $HOME/work/cdsco-fetch/tools/refresh_data.sh >> $HOME/cdsco-files/refresh.log 2>&1
-```
+`tools/load_pg.sh [DB]` loads `data/` into Postgres (default `ws_trideep`, schema `cdsco`): one table per list
+(`id`, `data jsonb`), `files`, and `document_text` (the text of each document). It replaces the tables each time.
 
 `tools/match_suppliers.py` reads `data/` and a CSV export of `ws_trideep.medproc.medcorp_bids`. It gives one row per firm
 name of the CDSCO lists: NSQ alerts (also the PDF rows of 2013 to 2018), site licences, device licences, drug approvals, brand licence numbers, and awards
@@ -242,14 +249,14 @@ winner.
 11. **`proxy="IN"` in the pool.** No CDSCO host answers GitHub's runners. The hub's Indian proxies and the box get answers.
 12. **Keep every row as the site gives it**, also the copies and the test rows of the portal. Names and addresses are of
     firms (organisations).
-13. **The setup workflow runs only in `s1d-labs`.** The hub trusts only `s1d-labs/<family>`. In this repo the job is
-    skipped.
+13. **The setup workflow runs only in `s1d-labs`.** The hub trusts only `s1d-labs/<family>`. This repo is now
+    `s1d-labs/cdsco`, so it runs here.
 
 ## Not done
 
-- The family is not on scrape.s1d.me. A hub owner must add it (Runners, Families), and the code must go to
-  `s1d-labs/cdsco`. No pilot on the hub was possible. The box runs of 2026-12-11 are the pilot (counts above).
-- The first file fetch is in progress (902 of 6,531 documents after 77 minutes). The text follows on GitHub Actions.
+- The family is not on scrape.s1d.me yet (checked 2026-12-12: no family `cdsco` on the hub). After the add, run the
+  **setup** workflow. No pilot on the hub was possible. The box runs of 2026-12-11 are the pilot (counts above).
+- The 676 documents with HTTP 503 are fetched again on 2026-12-12.
 - The PDF parser does not read every layout. Known gaps: lists in which serial numbers share lines (2024-04: 36 of 55
   rows), one OCR scan (2021-06: no rows), the revised list of April 2018 (no rows), and some 2014 rows with mixed columns
   (`raw` keeps the whole row). 2013 to 2018: 70 of 71 months (the Alerts page has no list for 2013-10), 1,674 rows; 79 of
@@ -257,7 +264,7 @@ winner.
 - The lists of notified bodies (19) and medical device testing laboratories (117) of cdscomdonline.gov.in are not
   collected. Their calls are POST with a CSRF token from the page.
 - The full manufacturing licence registers are with the State Licensing Authorities. This family has the 911 rows that
-  firms added on SUGAM, and the 1,764 licence numbers of the brand names list. ONDLS (statedrugs.gov.in) has no public list of them: only a one-licence lookup with a
+  firms added on SUGAM, and the 1,760 licence numbers of the brand names list. ONDLS (statedrugs.gov.in) has no public list of them: only a one-licence lookup with a
   captcha and an OTP (docs/SOURCE.md).
 - `manufacturer_name` (alerts) and `holder` (devices) are read from free text. Some names keep a part of the address.
 - `match_suppliers.py` is a name match. Before a report, check each firm on GSTIN, CIN or the licence number.

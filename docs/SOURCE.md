@@ -84,7 +84,7 @@ Checked on 2026-12-11 from dev-vps-3 (Mumbai, Indian IP). Numbers are from the s
   `07/12/1994`, `09.06.11`, `1977-June`, `1978`, ...), from 1961. 1,235 rows have no firm name.
 - Brand names (https://cdscoonline.gov.in/CDSCO/brandNames, rule 84AB of the Drugs Rules): GET
   `loadRule84abBrandNames?searchText=` (empty text) gives the whole list, `{"iTotalRecords": 110608, ...}`, 18.6 MB in
-  2.3 s. Fields: `firm_name`, `license_number`, `generic_name`, `brand_name`. 1,157 firm names, 1,764 licence numbers.
+  2.3 s. Fields: `firm_name`, `license_number`, `generic_name`, `brand_name`. 1,149 firm names, 1,760 licence numbers.
   Some `firm_name` values are addresses (the firm typed its address there).
 
 ## Medical device licences (collected)

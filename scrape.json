@@ -1,6 +1,6 @@
 {
   "family": "cdsco",
-  "about": "Central Drugs Standard Control Organisation (cdsco.gov.in, cdscoonline.gov.in): monthly 'Not of Standard Quality' and spurious drug alerts, and the list of approved drug manufacturing sites and their licences.",
+  "about": "Central Drugs Standard Control Organisation (cdsco.gov.in, cdscoonline.gov.in, cdscomdonline.gov.in): NSQ and spurious drug alerts, manufacturing sites, drug approvals, approved drugs, rule 84AB brand names, medical device licences, and the documents of cdsco.gov.in.",
   "setup": ["pip install -r requirements.txt"],
   "tasks": {
     "crawl": ["python", "crawl.py"]
