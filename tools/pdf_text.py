@@ -25,7 +25,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
-REPO = os.environ.get("GITHUB_REPOSITORY", "insightLegion/cdsco.gov.in-scraper")
+REPO = os.environ.get("GITHUB_REPOSITORY", "s1d-labs/cdsco")
 MIN_CHARS = 200          # a text page holds ~2,000 characters; less than this a page = a scan
 
 

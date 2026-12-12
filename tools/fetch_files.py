@@ -10,7 +10,8 @@ data/files.jsonl yet:
   2. GET the file, 2 s after each request; keep it as CACHE/<tag>/<num_id>.<ext> (tag = files-NN, NN = num_id // 1000);
   3. every BATCH files: upload them to the GitHub Release <tag>, then add a line per file to data/files.jsonl
      ({num_id, tag, asset, ext, bytes, sha256, file_url, last_modified, fetched} or {num_id, error}), commit and push it.
-Stops on a 403 or 429 (lab rule: a person checks the site). Run it in its own clone of the repo (it commits and pushes).
+Stops on a 403 or 429 (lab rule: a person checks the site), and after 5 answers 5xx in a row (the site is down: run it
+again later). A line with a 5xx error is fetched again on the next run and then replaced (one line per num_id). Run it in its own clone of the repo (it commits and pushes).
 Afterwards: mybucket sync CACHE cdsco/files (the lab keeps the files in the bucket).
 
   python tools/fetch_files.py [--cache DIR] [--max N] [--batch N]
@@ -34,9 +35,11 @@ sys.path.insert(0, str(ROOT))
 import family  # noqa: E402
 
 SITE = "https://cdsco.gov.in"
-REPO = os.environ.get("GH_REPO", "insightLegion/cdsco.gov.in-scraper")
+REPO = os.environ.get("GH_REPO", "s1d-labs/cdsco")
 UA = "s1d-labs scraper (https://github.com/s1d-labs)"
 FILES = ROOT / "data" / "files.jsonl"
+RETRY = re.compile(r"HTTP 5\d\d")          # a server error: try again on the next run
+MAX_5XX = 5
 IFRAME = re.compile(r"""<iframe[^>]*\bsrc=['"]([^'"]+)['"]""", re.I)
 
 
@@ -46,7 +49,8 @@ def tag_of(num_id):
 
 def todo():
     """Documents to fetch, in section order, each num_id once."""
-    done = {json.loads(line)["num_id"] for line in FILES.read_text().splitlines()} if FILES.exists() else set()
+    lines = map(json.loads, FILES.read_text().splitlines()) if FILES.exists() else []
+    done = {x["num_id"] for x in lines if not RETRY.search(x.get("error", ""))}
     out, seen = [], set(done)
     for s in family.DOC_SECTIONS:
         if s in family.FILES_SKIP:
@@ -59,11 +63,23 @@ def todo():
     return out
 
 
+_5xx = 0
+
+
+def check(status, url):
+    """Stop on a refusal, and after MAX_5XX server errors in a row."""
+    global _5xx
+    if status in (403, 429):
+        sys.exit(f"stop: HTTP {status} on {url} (lab rule: a person checks the site first)")
+    _5xx = _5xx + 1 if status >= 500 else 0
+    if _5xx >= MAX_5XX:
+        sys.exit(f"stop: {_5xx} answers HTTP 5xx in a row, last {status} on {url} (run again later)")
+
+
 def get(s, url, **kw):
     r = s.get(url, timeout=kw.pop("timeout", 120), **kw)
     time.sleep(2)
-    if r.status_code in (403, 429):
-        sys.exit(f"stop: HTTP {r.status_code} on {url} (lab rule: a person checks the site first)")
+    check(r.status_code, url)
     return r
 
 
@@ -80,8 +96,7 @@ def fetch(s, doc, cache):
     path.parent.mkdir(parents=True, exist_ok=True)
     h, n = hashlib.sha256(), 0
     with s.get(url, timeout=600, stream=True) as f:
-        if f.status_code in (403, 429):
-            sys.exit(f"stop: HTTP {f.status_code} on {url}")
+        check(f.status_code, url)
         if f.status_code != 200:
             time.sleep(2)
             return {"num_id": doc["num_id"], "file_url": url, "error": f"HTTP {f.status_code}"}, None
@@ -98,6 +113,14 @@ def fetch(s, doc, cache):
     return line, path
 
 
+def write_lines(lines):
+    """Add the lines to data/files.jsonl; a new line replaces the old line of the same num_id (a 5xx error fetched again)."""
+    new = {x["num_id"] for x in lines}
+    old = [line for line in FILES.read_text().splitlines() if json.loads(line)["num_id"] not in new] if FILES.exists() else []
+    FILES.write_text("".join(line + "\n" for line in old) + "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines),
+                     encoding="utf-8")
+
+
 def publish(lines, paths):
     """Upload the files to their releases (made when missing), then add the lines to data/files.jsonl and push it."""
     for tag in sorted({p.parent.name for p in paths}):
@@ -107,8 +130,7 @@ def publish(lines, paths):
                             "cdsco.gov.in serves them. The list is data/files.jsonl; the text is in data/text/."], check=True)
         mine = [str(p) for p in paths if p.parent.name == tag]
         subprocess.run(["gh", "release", "upload", tag, "-R", REPO, "--clobber", *mine], check=True)
-    with open(FILES, "a", encoding="utf-8") as f:
-        f.writelines(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines)
+    write_lines(lines)
     git = ["git", "-C", str(ROOT)]
     subprocess.run([*git, "add", str(FILES)], check=True)
     subprocess.run([*git, "commit", "-q", "-m", f"data: files of {len(lines)} documents (box)"], check=True)
@@ -123,7 +145,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", default=str(Path.home() / "cdsco-files"))
     ap.add_argument("--max", type=int, default=0, help="stop after N documents (0 = all)")
-    ap.add_argument("--batch", type=int, default=50)
+    ap.add_argument("--batch", type=int, default=250)
     a = ap.parse_args()
     cache, docs = Path(a.cache), todo()
     docs = docs[:a.max] if a.max else docs
