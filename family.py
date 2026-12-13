@@ -186,6 +186,6 @@ PROJECTS.append({
 
 # "proxy": "IN": the hub's direct health checks time out on these hosts (13 Dec 2026); through a proxy they answer
 # a small JSON call of the same viewer: ["2019","2020",...]
-PROBES = [{"name": f"{FAMILY}:cdscoonline.gov.in", "url": f"{SITE}/reportingYears?tab=nsq", "expect": "2019"},
-          {"name": f"{FAMILY}:cdscomdonline.gov.in", "url": f"{MD_SITE}/ListOfApprovedDevices", "expect": "Approved"},
+PROBES = [{"name": f"{FAMILY}:cdscoonline.gov.in", "url": f"{SITE}/reportingYears?tab=nsq", "expect": "2019", "proxy": "IN"},
+          {"name": f"{FAMILY}:cdscomdonline.gov.in", "url": f"{MD_SITE}/ListOfApprovedDevices", "expect": "Approved", "proxy": "IN"},
           {"name": f"{FAMILY}:cdsco.gov.in", "url": "https://cdsco.gov.in/opencms/opencms/en/Latest-Alerts/", "expect": "Alert"}]
