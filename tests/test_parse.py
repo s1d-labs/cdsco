@@ -162,3 +162,17 @@ def test_approved_drugs_and_brands():
     assert len(b) == 3 and b[0][1] == {"firm_name": "Adman Formulation Pvt. Ltd.", "license_number": "25/2/2001", "kind": "brand",
                                        "generic_name": b[0][1]["generic_name"], "brand_name": "Temper-DS Suspension"}
     assert family.payload("brands@2026-W50") == {"kind": "brands"} and crawl.path_of(Path("d"), "brands") == Path("d/brand-names.jsonl")
+
+
+def test_stats_one_record_per_division_form_status_with_the_date():
+    rows = crawl.parse_stats((F / "dashboard_statistics.html").read_text())
+    assert len(rows) == 9 and all(r.startswith("stats-2026-12-13-") for r, _ in rows)
+    assert {"kind": "stats", "date": "2026-12-13", "division": "Registration of Cosmetics", "form": "Form42",
+            "status": "Under Process", "count": 282} in [d for _, d in rows]
+
+
+def test_md_list_ids_are_the_registration_numbers_and_contacts_are_removed():
+    rows = crawl.parse_md_list((F / "notified-bodies.json").read_text(), "notified-bodies")
+    assert [r for r, _ in rows] == ["notified-bodies-RC/NB-000008", "notified-bodies-RC/NB-000009"]
+    assert rows[0][1]["name"] == "Zenith Quality Assessors Pvt. Ltd." and "@" not in json.dumps(rows)
+    assert "9876543210" not in rows[1][1]["address"] and rows[1][1]["kind"] == "md_list"

@@ -252,17 +252,24 @@ winner.
 13. **The setup workflow runs only in `s1d-labs`.** The hub trusts only `s1d-labs/<family>`. This repo is now
     `s1d-labs/cdsco`, so it runs here.
 
+## Added on 2026-12-13
+
+- `cdsco-application-stats`: the SUGAM application counts per division, form and status (`dashboard_statistics`, 356
+  counts). The record id has the page's date, so each weekly run adds a snapshot.
+- In `cdsco-device-licences`: the notified bodies (19) and the medical device testing laboratories (117). The calls are
+  POST with the CSRF token of their page. The record id is the registration or licence number. E-mail addresses and phone
+  numbers are removed.
+
 ## Not done
 
-- The family is not on scrape.s1d.me yet (checked 2026-12-12: no family `cdsco` on the hub). After the add, run the
-  **setup** workflow. No pilot on the hub was possible. The box runs of 2026-12-11 are the pilot (counts above).
-- The 676 documents with HTTP 503 are fetched again on 2026-12-12.
 - The PDF parser does not read every layout. Known gaps: lists in which serial numbers share lines (2024-04: 36 of 55
   rows), one OCR scan (2021-06: no rows), the revised list of April 2018 (no rows), and some 2014 rows with mixed columns
   (`raw` keeps the whole row). 2013 to 2018: 70 of 71 months (the Alerts page has no list for 2013-10), 1,674 rows; 79 of
   80 lists (with revised and spurious lists) have serial numbers 1 to N.
-- The lists of notified bodies (19) and medical device testing laboratories (117) of cdscomdonline.gov.in are not
-  collected. Their calls are POST with a CSRF token from the page.
+- The family has been on scrape.s1d.me since 2026-12-13. The hub's direct health checks timed out on cdscoonline.gov.in
+  and cdscomdonline.gov.in, so the checks go through an Indian proxy (`"proxy": "IN"` in `PROBES`).
+- The hub keeps one record per document id. 688 documents are on two section pages, and the hub keeps one section for
+  each of them. The local table `cdsco.documents` keeps both.
 - The full manufacturing licence registers are with the State Licensing Authorities. This family has the 911 rows that
   firms added on SUGAM, and the 1,760 licence numbers of the brand names list. ONDLS (statedrugs.gov.in) has no public list of them: only a one-licence lookup with a
   captcha and an OTP (docs/SOURCE.md).

@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 import requests
-from scrape_hub_client import HubClient, LocalHub, timed_get
+from scrape_hub_client import HubClient, LocalHub, timed_get, timed_request
 
 import family
 
@@ -239,6 +239,25 @@ def parse_devices(text, name):
     return out
 
 
+def parse_md_list(text, name):
+    """[(record id, record)] of the notified bodies or the medical device testing laboratories (cdscomdonline.gov.in).
+    Fields without 'str_' and 'rownum', plus kind and list. The id is the site's registration or licence number.
+    E-mail addresses and phone numbers in every field are removed (lab rule 3)."""
+    rows = json.loads(text)["aaData"]
+    if not rows:
+        raise ValueError("no rows")
+    out = {}
+    for r in rows:
+        rec = {re.sub(r"^str_", "", k): EMAIL.sub("[email]", v).strip() if isinstance(v, str) else v
+               for k, v in r.items() if k != "rownum"}
+        rec = scrub({**rec, "name": re.sub(r"\s*Email Id:.*", "", rec.get("name") or "", flags=re.S).removeprefix("Name: ")
+                     or None, "kind": "md_list", "list": name})
+        rid = f"{name}-{rec.get('reg_no') or rec.get('licence_no')}"
+        n = sum(1 for k in out if k == rid or k.startswith(rid + "#"))   # a licence on 2 rows (2 sites): '#2'
+        out[rid + (f"#{n + 1}" if n else "")] = rec
+    return list(out.items())
+
+
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 TEL = re.compile(r"(?i)\b((?:contact number|phone number|telephone|tel|phone|ph|mobile|mob|fax)\b\.?\s*(?:no\b\.?)?\s*[:.-]?\s*)"
                  r"([+(]?\d[\d\s()./,+-]*\d)")
@@ -274,8 +293,29 @@ def site_record(row):
     return rec
 
 
+def parse_stats(page):
+    """[(record id, record)] of the SUGAM application counts (cdscoonline.gov.in/CDSCO/dashboard_statistics): one record
+    per division, form and status on the page's "Last updated" date. The page holds them in JS strings
+    "<status>,<count>,<code>,<code>,<form>,<division>@@..."; the ids keep the date, so each week adds a snapshot."""
+    m = re.search(r"Last updated:.*?(\d{4})\.(\d{2})\.(\d{2})", page, re.S)
+    if not m:
+        raise ValueError("no Last updated date")
+    day = "-".join(m.groups())
+    out = {}
+    for blob in re.findall(r"var\s+\w+\s*=\s*[\"']([^\"']*@@[^\"']*)", page):
+        for row in filter(None, blob.split("@@")):
+            f = row.split(",")
+            if len(f) == 6 and f[1].isdigit():
+                rid = f"stats-{day}-" + hashlib.sha1(f"{f[5]}|{f[4]}|{f[0]}".encode()).hexdigest()[:12]
+                out[rid] = {"kind": "stats", "date": day, "division": f[5], "form": f[4], "status": f[0], "count": int(f[1])}
+    if not out:
+        raise ValueError("no counts")
+    return list(out.items())
+
+
 LIST_CALLS = {"approved-drugs": ("cdscoAppDrugsList", {}, parse_approved_drugs),          # 9,013 rows, 3.5 MB (2026-12-11)
-              "brands": ("loadRule84abBrandNames", {"searchText": ""}, parse_brands)}   # 110,608 rows, 18.6 MB
+              "brands": ("loadRule84abBrandNames", {"searchText": ""}, parse_brands),
+              "stats": ("dashboard_statistics", {}, parse_stats)}                       # ~300 counts, 170 kB   # 110,608 rows, 18.6 MB
 
 
 def get(hub, s, url, params):
@@ -296,6 +336,18 @@ def read_item(hub, s, p):
         time.sleep(max(2.0, hub.settings.get("delay_ms", 0) / 1000))
         try:
             return parse_devices(decode(r.content), p["list"]) if r is not None and r.status_code == 200 else None
+        except ValueError:
+            return None
+    if p["kind"] == "md_list":                              # POST with the CSRF token of its page
+        page, call = family.MD_LISTS[p["list"]]
+        r = get(hub, s, f"{family.MD_SITE}/{page}", {})
+        tok = r and re.search(r'name="_csrf"\s+content="([^"]+)"', r)
+        if not tok:
+            return None
+        x = timed_request(hub, s, "POST", f"{family.MD_SITE}/{call}", headers={"X-CSRF-TOKEN": tok[1]}, timeout=120)
+        time.sleep(max(2.0, hub.settings.get("delay_ms", 0) / 1000))
+        try:
+            return parse_md_list(decode(x.content), p["list"]) if x is not None and x.status_code == 200 else None
         except ValueError:
             return None
     if p["kind"] in LIST_CALLS:                             # one call gives the whole list
@@ -400,6 +452,8 @@ def path_of(out, key):
         return out / f"{ {'brands': 'brand-names'}.get(p['kind'], p['kind'])}.jsonl"
     if p["kind"] == "devices":
         return out / "devices" / p["list"]                  # a folder: one file per year of issue (GitHub's 50 MB limit)
+    if p["kind"] == "md_list":
+        return out / f"{p['list']}.jsonl"
     return out / "manufacturing-sites.jsonl" if p["kind"] == "sites" else out / p["kind"] / f"{p['month']}.jsonl"
 
 
@@ -407,8 +461,8 @@ def todo(out):
     """Alert months and approval years with no file yet or recent (newest first), the sites list, the device lists and the
     document lists."""
     return ([k for k in family.alert_keys() + family.approval_keys() if family.recent(k) or not path_of(out, k).exists()]
-            + ["sites", "approved-drugs", "brands"]
-            + family.device_keys() + family.doc_keys())
+            + ["sites", "approved-drugs", "brands", "stats"]
+            + family.device_keys() + [f"mdlist:{n}" for n in family.MD_LISTS] + family.doc_keys())
 
 
 def github(out, keys):
@@ -427,7 +481,8 @@ def github(out, keys):
                 r = json.loads(line)
                 d = r["data"]
                 k = {"site": "sites", "doc": f"docs:{d.get('section')}", "device": f"devices:{d.get('list')}",
-                     "approval": f"approvals:{d.get('year')}", "approved_drug": "approved-drugs", "brand": "brands"}.get(d["kind"]) \
+                     "approval": f"approvals:{d.get('year')}", "approved_drug": "approved-drugs", "brand": "brands",
+                     "stats": "stats", "md_list": f"mdlist:{d.get('list')}"}.get(d["kind"]) \
                     or f"{d['kind']}:{d['month']}"
                 f = path_of(out, k)
                 if d["kind"] == "device":

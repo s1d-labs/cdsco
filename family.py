@@ -62,6 +62,9 @@ FILES_SKIP = {"About-us/Seniority-List", "Notifications/Vacancy", "Training-cell
 # or model. Name -> (selectFormType, categval) of the JSON call. Rows on 2026-12-11: 84,583 / 26,465 / 30,080 / 46,340.
 DEVICE_LISTS = {"md-manufacture": (2, 1), "md-import": (1, 1), "ivd-manufacture": (2, 2), "ivd-import": (1, 2)}
 MD_SITE = "https://cdscomdonline.gov.in/NewMedDev"
+# Two more lists of the portal: name -> (page with the CSRF token, POST call). Rows on 2026-12-13: 19 and 117.
+MD_LISTS = {"notified-bodies": ("ListOfNotifiedBody", "viewNotifiedBody"),
+            "testing-labs": ("ListOfTestingLaboratory", "viewTestingLaboratory")}
 
 
 def device_keys():
@@ -80,6 +83,8 @@ def payload(key):
         return {"kind": kind, "section": rest}
     if kind == "devices":
         return {"kind": kind, "list": rest}
+    if kind == "mdlist":
+        return {"kind": "md_list", "list": rest}
     if kind == "approvals":
         return {"kind": kind, "year": rest}
     return {"kind": kind, "month": rest} if rest else {"kind": kind}
@@ -156,6 +161,19 @@ PROJECTS.append({
 })
 
 PROJECTS.append({
+    "name": f"{FAMILY}-application-stats",
+    "title": "CDSCO SUGAM application counts by division, form and status (new, under process, query, approved, rejected), weekly",
+    "task": "crawl",
+    "target": "cdscoonline.gov.in",
+    "env": {"SITE": SITE},
+    "probe": f"{FAMILY}:cdscoonline.gov.in",
+    "proxy": "IN",
+    "unit_label": "page", "record_label": "count",
+    "max_workers": 1, "threads": 1, "delay_ms": 2000,
+    "items": [{"key": f"stats@{WEEK}", "payload": {"kind": "stats", "expected": 356}}],     # one page, 170 kB
+})
+
+PROJECTS.append({
     "name": f"{FAMILY}-device-licences",
     "title": "CDSCO medical device licences (manufacture and import, devices and IVD): licence holder, licence number, "
              "issue date, authority, device, class, model",
@@ -166,7 +184,9 @@ PROJECTS.append({
     "proxy": "IN",                     # same network as the other CDSCO hosts: India only
     "unit_label": "list", "record_label": "device",
     "max_workers": 1, "threads": 1, "delay_ms": 2000,              # 4 big answers (23 to 113 MB): one at a time
-    "items": [{"key": f"{k}@{WEEK}", "payload": payload(k)} for k in device_keys()],
+    "items": [{"key": f"{k}@{WEEK}", "payload": payload(k)} for k in device_keys()]
+             + [{"key": f"mdlist:{n}@{WEEK}", "payload": {"kind": "md_list", "list": n, "expected": e}}
+                for n, e in (("notified-bodies", 19), ("testing-labs", 117))],
 })
 
 PROJECTS.append({
